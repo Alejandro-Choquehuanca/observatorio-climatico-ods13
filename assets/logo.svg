@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" width="38" height="38" fill="none" role="img" aria-label="Observatorio Climático ODS 13">
+  <rect x="1.5" y="1.5" width="41" height="41" rx="6" fill="#16293d" stroke="#2d6a4f" stroke-width="1.5"/>
+  <path d="M8 29C12 24.5 16 24.5 20 29C24 33.5 28 33.5 36 27.5" stroke="#52b788" stroke-width="2.1" stroke-linecap="round"/>
+  <path d="M9 34.5C13.5 31 18 31 22.5 34.5C27 38 31.5 37 35.5 33.5" stroke="#74c69d" stroke-width="1.4" stroke-linecap="round" opacity="0.8"/>
+  <path d="M22 8.5C17.6 8.5 14 12.05 14 16.45C14 21.85 20.75 26.8 21.45 27.3C21.78 27.54 22.22 27.54 22.55 27.3C23.25 26.8 30 21.85 30 16.45C30 12.05 26.4 8.5 22 8.5Z" stroke="#e2e8f0" stroke-width="1.9" fill="#1e3a5f"/>
+  <circle cx="22" cy="16.4" r="3.1" fill="#52b788"/>
+  <path d="M16.5 11.2A7.8 7.8 0 0 1 27.5 11.2" stroke="#93c5fd" stroke-width="1.2" stroke-linecap="round" opacity="0.75"/>
+</svg>
