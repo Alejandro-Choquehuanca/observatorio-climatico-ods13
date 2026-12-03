@@ -1,5 +1,7 @@
 # Observatorio Climático Nacional (ODS 13)
 
+**Demo en vivo:** [https://observatorio-climatico-ods13.onrender.com/](https://observatorio-climatico-ods13.onrender.com/)
+
 Aplicación web de monitoreo hidrometeorológico en tiempo real para el Perú, alineada al **Objetivo de Desarrollo Sostenible 13 (Acción por el Clima)**. Permite consultar cualquier departamento, provincia o distrito del país, evaluar anomalías térmicas y lluvias acumuladas de los últimos 10 días, proyectar riesgos a 5 días y contrastar los datos con evidencia fotográfica y reportes periodísticos reales.
 
 ## Características principales
