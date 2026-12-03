@@ -1,0 +1,30 @@
+# Entornos virtuales y caché de Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+ENV/
+
+# Variables de entorno y secretos
+.env
+.env.*
+
+# Bases de datos locales SQLite y salidas generadas
+data/*.db
+data/*.db-journal
+data/*.sqlite
+data/*.sqlite3
+output/*.png
+
+# Herramientas de desarrollo y sistema
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
