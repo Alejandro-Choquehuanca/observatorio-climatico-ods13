@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="es" class="h-full overflow-x-hidden">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Observatorio Climático Nacional · ODS 13</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    (function () {
+      const saved = localStorage.getItem("ods13_theme");
+      if (saved === "dark") {
+        document.documentElement.classList.add("dark");
+      }
+    })();
+  </script>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"IBM Plex Sans"', "Inter", "system-ui", "sans-serif"],
+          },
+          colors: {
+            forest: {
+              700: "#1b4332",
+              600: "#2d6a4f",
+              500: "#40916c",
+              400: "#52b788",
+            },
+            noaa: {
+              800: "#16293d",
+              700: "#1e3a5f",
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+
+  <style>
+    body { font-variant-numeric: tabular-nums; }
+    .dark .leaflet-tile-pane {
+      filter: brightness(0.84) invert(1) contrast(0.92) hue-rotate(195deg) saturate(0.55);
+    }
+    .dark .leaflet-control-attribution {
+      background: rgba(15, 23, 42, 0.85) !important;
+      color: #94a3b8 !important;
+    }
+    .dark .leaflet-control-attribution a { color: #93c5fd !important; }
+    @keyframes slideProgress {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(300%); }
+    }
+    .progress-indeterminate {
+      width: 35%;
+      animation: slideProgress 1.2s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="h-full bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased overflow-x-hidden">
+
+  <!-- Barra de carga superior no intrusiva -->
+  <div id="global-loader" class="fixed top-0 left-0 right-0 h-0.5 z-50 hidden overflow-hidden bg-slate-200 dark:bg-slate-800">
+    <div class="h-full bg-forest-600 dark:bg-forest-400 progress-indeterminate"></div>
+  </div>
+
+  <!-- Cabecera móvil -->
+  <header class="lg:hidden sticky top-0 z-30 w-full max-w-full bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+    <nav aria-label="Navegación principal móvil"
+      class="flex items-center justify-between gap-2 px-3 py-2.5 w-full max-w-full overflow-hidden">
+      <div class="flex items-center gap-2.5 min-w-0 flex-1">
+        <button id="btn-open-sidebar" type="button" aria-label="Abrir menú"
+          class="shrink-0 p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <div class="w-9 h-9 shrink-0 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"><span class='font-bold text-xs'>OC</span></div>
+        <div class="min-w-0 flex-1">
+          <div class="text-sm sm:text-base font-semibold leading-tight text-slate-900 dark:text-slate-100 truncate min-[380px]:whitespace-normal">
+            Observatorio Climático
+          </div>
+          <div class="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 leading-snug truncate">
+            Monitoreo Nacional · ODS 13
+          </div>
+        </div>
+      </div>
+      <button id="btn-theme-mobile" type="button" aria-label="Cambiar tema claro u oscuro"
+        class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs sm:text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors">
+        <span id="theme-icon-mobile" class="shrink-0 flex items-center" aria-hidden="true"></span>
+        <span id="theme-label-mobile" class="hidden min-[380px]:inline">Oscuro</span>
+      </button>
+    </nav>
+  </header>
+
+  <!-- Backdrop móvil -->
+  <div id="sidebar-backdrop" class="fixed inset-0 bg-slate-950/50 z-30 hidden lg:hidden"></div>
+
+  <div class="min-h-screen flex w-full max-w-full overflow-x-hidden">
+    <!-- Barra lateral fija en desktop / colapsable en móvil -->
+    <aside id="sidebar"
+      class="fixed inset-y-0 left-0 z-40 w-72 shrink-0 bg-slate-100 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transform -translate-x-full lg:translate-x-0 lg:static transition-transform duration-200 ease-out">
+      <div class="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0 flex-1">
+          <div class="w-9 h-9 shrink-0 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full"><span class='font-bold text-xs'>OC</span></div>
+          <div class="min-w-0 flex-1">
+            <div class="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-tight truncate">Observatorio Climático</div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">Red Hidrometeorológica · ODS 13</div>
+          </div>
+        </div>
+        <button id="btn-close-sidebar" type="button" aria-label="Cerrar menú"
+          class="lg:hidden shrink-0 p-1.5 rounded text-slate-500 hover:text-slate-900 dark:hover:text-white">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Control de modo claro / oscuro -->
+      <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+        <span class="text-xs font-medium text-slate-600 dark:text-slate-300">Apariencia</span>
+        <button id="btn-theme-desktop" type="button"
+          class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-forest-600 dark:hover:border-forest-400 transition-colors">
+          <span id="theme-icon-desktop" class="shrink-0 flex items-center" aria-hidden="true"></span>
+          <span id="theme-label">Modo oscuro</span>
+        </button>
+      </div>
+
+      <!-- Zonas críticas monitoreadas en vivo -->
+      <div class="p-4 flex-1 overflow-y-auto">
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Zonas críticas en vivo
+          </h2>
+          <button id="btn-refresh-zonas" type="button"
+            class="text-[11px] font-medium text-noaa-700 dark:text-sky-400 hover:underline">
+            Actualizar
+          </button>
+        </div>
+
+        <nav id="zonas-list" class="space-y-1.5" aria-label="Zonas críticas nacionales">
+          <div class="animate-pulse space-y-2 py-2">
+            <div class="h-10 rounded bg-slate-200 dark:bg-slate-800"></div>
+            <div class="h-10 rounded bg-slate-200 dark:bg-slate-800"></div>
+            <div class="h-10 rounded bg-slate-200 dark:bg-slate-800"></div>
+            <div class="h-10 rounded bg-slate-200 dark:bg-slate-800"></div>
+          </div>
+        </nav>
+      </div>
+
+      <div class="p-4 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+        Boletín técnico en tiempo real.<br />
+        Ventana: 10 días observados + proyección a 5 días.
+      </div>
+    </aside>
+
+    <!-- Área de contenido principal -->
+    <main class="flex-1 min-w-0 w-full max-w-[1360px] mx-auto px-3 py-4 sm:px-6 lg:px-8 space-y-5 overflow-x-hidden">
+
+      <!-- Panel de selección territorial sincronizado -->
+      <section class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-4 sm:p-5">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900 dark:text-slate-100">Selección territorial</h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Sincronizada en tiempo real con la zona visualizada: elige Departamento, Provincia y Distrito o realiza una búsqueda directa.
+            </p>
+          </div>
+          <div class="inline-flex rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-0.5 self-start sm:self-auto">
+            <button id="mode-btn-geo" type="button"
+              class="px-3 py-1 text-xs font-semibold rounded-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm">
+              Territorial (Perú)
+            </button>
+            <button id="mode-btn-free" type="button"
+              class="px-3 py-1 text-xs font-medium rounded-sm text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white">
+              Búsqueda directa
+            </button>
+          </div>
+        </div>
+
+        <!-- Modo 1: Cascada Departamento -> Provincia -> Distrito -->
+        <form id="form-territorial" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+          <div>
+            <label for="sel-dep" class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Departamento</label>
+            <select id="sel-dep"
+              class="w-full h-9 px-2.5 text-sm rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-forest-600">
+              <option value="">Cargando departamentos...</option>
+            </select>
+          </div>
+          <div>
+            <label for="sel-prov" class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Provincia</label>
+            <select id="sel-prov" disabled
+              class="w-full h-9 px-2.5 text-sm rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 disabled:opacity-50 focus:outline-none focus:border-forest-600">
+              <option value="">Todo el departamento</option>
+            </select>
+          </div>
+          <div>
+            <label for="sel-dist" class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Distrito</label>
+            <select id="sel-dist" disabled
+              class="w-full h-9 px-2.5 text-sm rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 disabled:opacity-50 focus:outline-none focus:border-forest-600">
+              <option value="">Toda la provincia</option>
+            </select>
+          </div>
+          <div>
+            <button type="submit"
+              class="w-full h-9 px-4 text-sm font-semibold rounded bg-forest-700 hover:bg-forest-600 text-white transition-colors">
+              Consultar ubicación
+            </button>
+          </div>
+        </form>
+
+        <!-- Modo 2: Búsqueda directa por texto -->
+        <div id="panel-busqueda-libre" class="hidden space-y-3">
+          <form id="form-busqueda-libre" class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <div class="sm:col-span-7">
+              <label for="input-buscar" class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                Distrito, ciudad o región
+              </label>
+              <input id="input-buscar" type="text" placeholder="Ej.: Catacaos, San Juan de Lurigancho, Tumbes, Chulucanas..."
+                class="w-full h-9 px-3 text-sm rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-forest-600" />
+            </div>
+            <div class="sm:col-span-2 flex items-center h-9">
+              <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+                <input id="chk-solo-peru" type="checkbox" checked class="rounded border-slate-300 text-forest-700 focus:ring-forest-600" />
+                Solo Perú
+              </label>
+            </div>
+            <div class="sm:col-span-3">
+              <button type="submit"
+                class="w-full h-9 px-4 text-sm font-semibold rounded bg-forest-700 hover:bg-forest-600 text-white transition-colors">
+                Buscar
+              </button>
+            </div>
+          </form>
+          <div id="search-matches-wrap" class="hidden">
+            <label for="sel-search-matches" class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
+              Coincidencias encontradas (selecciona para analizar):
+            </label>
+            <select id="sel-search-matches"
+              class="w-full h-9 px-2.5 text-sm rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"></select>
+          </div>
+        </div>
+
+        <div id="status-error" class="hidden mt-3 px-3 py-2 text-xs rounded border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-300"></div>
+      </section>
+
+      <!-- Tarjeta principal: Situación climática actual y KPIs -->
+      <section id="card-resumen" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-4 sm:p-6">
+        <div class="flex flex-col md:flex-row md:items-start md:justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+          <div class="min-w-0">
+            <h1 id="zone-title" class="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              Cargando monitoreo en vivo...
+            </h1>
+            <p id="zone-meta" class="text-xs text-slate-500 dark:text-slate-400 mt-1"></p>
+          </div>
+          <div id="zone-badge" class="shrink-0"></div>
+        </div>
+
+        <div class="py-4">
+          <h3 id="diag-titular" class="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1"></h3>
+          <p id="diag-resumen" class="text-sm text-slate-600 dark:text-slate-300 leading-relaxed"></p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 border-t border-l border-slate-200 dark:border-slate-800">
+          <div class="p-3.5 border-r border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Temp. máxima observada</div>
+            <div id="kpi-temp-val" class="text-2xl font-bold text-slate-900 dark:text-white mt-1">--</div>
+            <div id="kpi-temp-sub" class="text-xs text-slate-500 dark:text-slate-400 mt-1">--</div>
+          </div>
+          <div class="p-3.5 border-r border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Anomalía térmica máxima</div>
+            <div id="kpi-anom-val" class="text-2xl font-bold text-slate-900 dark:text-white mt-1">--</div>
+            <div id="kpi-anom-sub" class="text-xs text-slate-500 dark:text-slate-400 mt-1">--</div>
+          </div>
+          <div class="p-3.5 border-r border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Precipitación acumulada (10d)</div>
+            <div id="kpi-rain-val" class="text-2xl font-bold text-slate-900 dark:text-white mt-1">--</div>
+            <div id="kpi-rain-sub" class="text-xs text-slate-500 dark:text-slate-400 mt-1">--</div>
+          </div>
+          <div class="p-3.5 border-r border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Tendencia e índice UV</div>
+            <div id="kpi-uv-val" class="text-2xl font-bold text-slate-900 dark:text-white mt-1">--</div>
+            <div id="kpi-uv-sub" class="text-xs text-slate-500 dark:text-slate-400 mt-1">--</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tarjeta destacada: Proyección Meteorológica (API Gateway · Próximos 5 días) -->
+      <section class="bg-slate-100/80 dark:bg-slate-900/90 border border-slate-300 dark:border-slate-700 border-l-4 border-l-noaa-700 dark:border-l-sky-500 rounded-md p-4 sm:p-5">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-2 mb-2.5">
+          <div>
+            <div class="text-[11px] font-bold uppercase tracking-wider text-noaa-700 dark:text-sky-400">
+              Ventana de pronóstico extendido · 5 días
+            </div>
+            <h2 class="text-base font-bold text-slate-900 dark:text-white">
+              Proyección Meteorológica (API Gateway · Próximos 5 días)
+            </h2>
+          </div>
+          <div id="proj-badge" class="shrink-0"></div>
+        </div>
+        <p id="proj-resumen" class="text-sm text-slate-700 dark:text-slate-300 leading-relaxed mb-4"></p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-3.5 border-t border-slate-300/80 dark:border-slate-700">
+          <div>
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Lluvia proyectada (5 días)</div>
+            <div id="proj-rain-val" class="text-lg font-bold text-slate-900 dark:text-white mt-0.5">--</div>
+            <div class="text-xs text-slate-500 dark:text-slate-400">Acumulado esperado</div>
+          </div>
+          <div>
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Día crítico de precipitación</div>
+            <div id="proj-peak-val" class="text-lg font-bold text-slate-900 dark:text-white mt-0.5">--</div>
+            <div id="proj-peak-sub" class="text-xs text-slate-500 dark:text-slate-400">--</div>
+          </div>
+          <div>
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Rango térmico proyectado</div>
+            <div id="proj-temp-val" class="text-lg font-bold text-slate-900 dark:text-white mt-0.5">--</div>
+            <div id="proj-temp-sub" class="text-xs text-slate-500 dark:text-slate-400">--</div>
+          </div>
+          <div>
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Tendencia térmica esperada</div>
+            <div id="proj-trend-val" class="text-sm font-bold text-slate-900 dark:text-white mt-1">--</div>
+            <div class="text-xs text-slate-500 dark:text-slate-400">Frente a los últimos 10 días</div>
+          </div>
+        </div>
+      </section>
+
+          </main>
+  </div>
+</body>
+</html>
