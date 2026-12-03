@@ -13,6 +13,7 @@ from src.models import (
     ObservacionDiaria,
     RegistroHistorialConsulta,
     ResumenClimatico,
+    UbicacionGeografica,
 )
 
 
@@ -246,3 +247,51 @@ class RepositorioClimaticoSQLite(RepositorioClimatico):
             )
             for fila in filas
         ]
+
+    def obtener_ultima_consulta_por_ubicacion(
+        self,
+        ubicacion: "UbicacionGeografica",
+    ) -> ResumenClimatico | None:
+        """Recupera la última serie real guardada en SQLite para esa ciudad o coordenadas."""
+        sql = f"""
+        SELECT *
+        FROM {self.TABLA_CONSULTAS}
+        WHERE LOWER(ciudad) = LOWER(?)
+           OR (ABS(latitud - ?) <= 0.15 AND ABS(longitud - ?) <= 0.15)
+        ORDER BY id DESC
+        LIMIT 1;
+        """
+        with self._obtener_conexion() as conexion:
+            fila = conexion.execute(
+                sql,
+                (ubicacion.nombre.strip(), ubicacion.latitud, ubicacion.longitud),
+            ).fetchone()
+
+        if fila is None:
+            return None
+
+        serie = self.obtener_series_por_consulta(int(fila["id"]))
+        if not serie:
+            return None
+
+        dias_hist = [d for d in serie if not d.es_pronostico] or serie
+        pico_temp = max(serie, key=lambda d: d.temp_max)
+        pico_lluvia = max(dias_hist, key=lambda d: d.precipitacion_mm)
+        return ResumenClimatico(
+            ubicacion=ubicacion,
+            fecha_consulta=str(fila["fecha_consulta"]),
+            serie_diaria=serie,
+            temp_max_promedio_serie=float(fila["temp_max_promedio"]),
+            temp_max_pico=float(fila["temp_max_pico"]),
+            fecha_pico_termico=pico_temp.fecha,
+            anomalia_maxima=float(fila["anomalia_maxima"]),
+            anomalia_actual=dias_hist[-1].anomalia_termica,
+            precipitacion_acumulada_10d=float(fila["precipitacion_10d"]),
+            precipitacion_max_diaria_10d=pico_lluvia.precipitacion_mm,
+            fecha_pico_lluvia=pico_lluvia.fecha,
+            uv_maximo=max(d.uv_max for d in serie),
+            nivel_alerta_termica=str(fila["nivel_alerta_termica"]),
+            nivel_riesgo_lluvia=str(fila["nivel_riesgo_lluvia"]),
+            nivel_alerta_general=str(fila["nivel_alerta_general"]),
+            origen_datos="Datos en caché / Respaldo hidrometeorológico",
+        )

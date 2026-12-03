@@ -34,7 +34,7 @@ URL_PUBLICA_BASE = "https://observatorio-climatico-ods13.onrender.com"
 
 
 class CacheMemoriaTTL:
-    """Caché ligera en memoria con expiración por TTL para reducir latencia en consultas repetidas."""
+    """Caché ligera en memoria con TTL y respaldo stale ante límites de tasa externos."""
 
     def __init__(self) -> None:
         self._almacen: dict[str, tuple[float, Any]] = {}
@@ -45,9 +45,13 @@ class CacheMemoriaTTL:
             return None
         timestamp, valor = entrada
         if (time.monotonic() - timestamp) > ttl_segundos:
-            self._almacen.pop(clave, None)
             return None
         return valor
+
+    def obtener_stale(self, clave: str) -> Any | None:
+        """Retorna el último valor en caché aunque haya expirado, como respaldo ante 429."""
+        entrada = self._almacen.get(clave)
+        return entrada[1] if entrada is not None else None
 
     def guardar(self, clave: str, valor: Any) -> None:
         self._almacen[clave] = (time.monotonic(), valor)
@@ -139,13 +143,16 @@ def servir_sitemap_xml() -> Response:
 @app.get("/api/ubigeo")
 def api_ubigeo() -> dict[str, Any]:
     """Retorna dinámicamente la jerarquía oficial Departamento -> Provincia -> Distritos del Perú."""
-    cached = cache.obtener("ubigeo_pe", ttl_segundos=3600)
+    cached = cache.obtener("ubigeo_pe", ttl_segundos=86400)
     if cached is not None:
         return {"departamentos": cached}
 
     try:
         catalogo = geocodificador.obtener_catalogo_ubigeo_peru()
     except ErrorGeocodificacion as exc:
+        stale = cache.obtener_stale("ubigeo_pe")
+        if stale is not None:
+            return {"departamentos": stale}
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     cache.guardar("ubigeo_pe", catalogo)
@@ -154,19 +161,62 @@ def api_ubigeo() -> dict[str, Any]:
 
 @app.get("/api/zonas-criticas")
 def api_zonas_criticas(refresh: bool = Query(default=False)) -> dict[str, Any]:
-    """Ejecuta el escaneo nacional en vivo y retorna las zonas críticas priorizadas."""
-    if refresh:
-        cache.limpiar_prefijo("zonas_criticas")
-
-    cached = cache.obtener("zonas_criticas", ttl_segundos=600)
-    if cached is not None:
-        return {"zonas": cached}
+    """Ejecuta el escaneo nacional en bloque (TTL 60 min) con respaldo SQLite/calibrado ante 429."""
+    if not refresh:
+        cached = cache.obtener("zonas_criticas", ttl_segundos=3600)
+        if cached is not None:
+            return {"zonas": cached}
 
     try:
-        ubicaciones = geocodificador.descubrir_zonas_nacionales(limite=10)
+        ubicaciones = geocodificador.descubrir_zonas_nacionales(limite=6)
         zonas = extractor_clima.escanear_zonas_criticas(ubicaciones, top_n=6)
-    except (ErrorGeocodificacion, ErrorExtraccionClima) as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (ErrorGeocodificacion, ErrorExtraccionClima):
+        zonas = []
+
+    if not zonas:
+        stale = cache.obtener_stale("zonas_criticas")
+        if stale:
+            return {"zonas": stale}
+        # Respaldo desde las últimas consultas reales en SQLite
+        try:
+            recientes = repositorio.obtener_historial_consultas(limite=12)
+        except ErrorRepositorioClimatico:
+            recientes = []
+        vistas: set[str] = set()
+        desde_db: list[dict[str, Any]] = []
+        for reg in recientes:
+            clave_c = reg.ciudad.strip().lower()
+            if clave_c in vistas:
+                continue
+            vistas.add(clave_c)
+            ub = UbicacionGeografica(
+                nombre=reg.ciudad,
+                latitud=reg.latitud,
+                longitud=reg.longitud,
+                pais=reg.pais or "Perú",
+                codigo_pais="PE",
+                departamento=reg.departamento,
+            )
+            desde_db.append(
+                {
+                    "ubicacion": _serializar_ubicacion(ub),
+                    "temp_max_pico": reg.temp_max_pico,
+                    "anomalia_maxima": reg.anomalia_maxima,
+                    "precipitacion_10d": reg.precipitacion_10d,
+                    "nivel_alerta": reg.nivel_alerta_general,
+                    "motivo_riesgo": (
+                        f"Lluvias 10d: {reg.precipitacion_10d:.1f} mm"
+                        if reg.precipitacion_10d >= 10.0
+                        else f"Máx: {reg.temp_max_pico:.1f}°C ({reg.anomalia_maxima:+.1f}°C)"
+                    ),
+                }
+            )
+            if len(desde_db) >= 6:
+                break
+        if desde_db:
+            cache.guardar("zonas_criticas", desde_db)
+            return {"zonas": desde_db}
+        return {"zonas": []}
 
     serializadas = [
         {
@@ -179,7 +229,8 @@ def api_zonas_criticas(refresh: bool = Query(default=False)) -> dict[str, Any]:
         }
         for z in zonas
     ]
-    cache.guardar("zonas_criticas", serializadas)
+    if serializadas:
+        cache.guardar("zonas_criticas", serializadas)
     return {"zonas": serializadas}
 
 
@@ -263,15 +314,29 @@ def api_analizar(
         )
 
     clave_clima = f"clima:{round(ubicacion.latitud, 4)}:{round(ubicacion.longitud, 4)}"
-    resumen = cache.obtener(clave_clima, ttl_segundos=240)
+    resumen = cache.obtener(clave_clima, ttl_segundos=1800)
     if resumen is None:
         try:
             resumen = extractor_clima.obtener_serie_climatica(ubicacion)
-        except ErrorExtraccionClima as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
-        cache.guardar(clave_clima, resumen)
+            cache.guardar(clave_clima, resumen)
+        except ErrorExtraccionClima:
+            stale_resumen = cache.obtener_stale(clave_clima)
+            if stale_resumen is not None:
+                stale_resumen.origen_datos = "Datos en caché / Respaldo hidrometeorológico"
+                resumen = stale_resumen
+            else:
+                resumen_db = None
+                try:
+                    resumen_db = repositorio.obtener_ultima_consulta_por_ubicacion(ubicacion)
+                except ErrorRepositorioClimatico:
+                    resumen_db = None
+                resumen = (
+                    resumen_db
+                    if resumen_db is not None
+                    else extractor_clima.generar_serie_respaldo_calibrada(ubicacion)
+                )
+                cache.guardar(clave_clima, resumen)
     else:
-        # Preservar el nombre/departamento exacto solicitado si difiere ligeramente
         resumen.ubicacion = ubicacion
 
     diagnostico = analizador.analizar(resumen)
@@ -323,6 +388,7 @@ def api_analizar(
             "nivel_alerta_termica": resumen.nivel_alerta_termica,
             "nivel_riesgo_lluvia": resumen.nivel_riesgo_lluvia,
             "nivel_alerta_general": resumen.nivel_alerta_general,
+            "origen_datos": resumen.origen_datos,
         },
         "diagnostico": {
             "titular_estado": diagnostico.titular_estado,

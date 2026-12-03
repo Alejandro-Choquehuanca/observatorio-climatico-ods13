@@ -102,6 +102,7 @@ class ResumenClimatico:
     nivel_alerta_termica: str = ""
     nivel_riesgo_lluvia: str = ""
     nivel_alerta_general: str = ""
+    origen_datos: str = "En vivo"
 
 
 @dataclass(frozen=True)

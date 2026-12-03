@@ -1038,6 +1038,9 @@
       if (u.altitud_m != null) meta.push(`Altitud ${Math.round(u.altitud_m)} m s. n. m.`);
       if (u.poblacion != null) meta.push(`Población ${Number(u.poblacion).toLocaleString("es-PE")}`);
       meta.push(`Actualizado ${r.fecha_consulta} (America/Lima)`);
+      if (r.origen_datos && r.origen_datos !== "En vivo") {
+        meta.push(r.origen_datos);
+      }
       document.getElementById("zone-meta").textContent = meta.join(" · ");
       document.getElementById("zone-badge").innerHTML = renderBadgeHtml(r.nivel_alerta_general);
 
@@ -1380,23 +1383,45 @@
     async function init() {
       updateThemeLabels();
       setLoading(true);
-      await Promise.all([cargarUbigeo(), cargarZonasCriticas(false), cargarHistorial()]);
+      try {
+        await Promise.all([cargarUbigeo(), cargarZonasCriticas(false), cargarHistorial()]);
 
-      if (state.zonasCriticas.length > 0) {
-        const first = state.zonasCriticas[0].ubicacion;
-        await analizarUbicacion({
-          lat: first.latitud,
-          lon: first.longitud,
-          nombre: first.nombre,
-          departamento: first.departamento,
-          provincia: first.provincia,
-          pais: first.pais,
-          codigo_pais: first.codigo_pais,
-          altitud_m: first.altitud_m,
-          poblacion: first.poblacion,
-        });
-      } else {
+        if (state.zonasCriticas.length > 0) {
+          const first = state.zonasCriticas[0].ubicacion;
+          await analizarUbicacion({
+            lat: first.latitud,
+            lon: first.longitud,
+            nombre: first.nombre,
+            departamento: first.departamento,
+            provincia: first.provincia,
+            pais: first.pais,
+            codigo_pais: first.codigo_pais,
+            altitud_m: first.altitud_m,
+            poblacion: first.poblacion,
+          });
+        } else {
+          // Respaldo limpio si el escaneo nacional llega vacío: cargar la última consulta o Piura
+          const firstHist = document.querySelector("#tbody-historial tr[data-lat]");
+          if (firstHist) {
+            await analizarUbicacion({
+              lat: Number(firstHist.dataset.lat),
+              lon: Number(firstHist.dataset.lon),
+              nombre: firstHist.dataset.nombre,
+              departamento: firstHist.dataset.dep,
+              pais: firstHist.dataset.pais,
+            });
+          } else {
+            await analizarUbicacion({ departamento: "Piura" });
+          }
+        }
+      } catch (err) {
+        console.error("Error durante la inicialización:", err);
+      } finally {
         setLoading(false);
+        const tituloEl = document.getElementById("zone-title");
+        if (tituloEl && tituloEl.textContent.includes("Cargando monitoreo")) {
+          tituloEl.textContent = "Selecciona una ubicación para consultar";
+        }
       }
     }
 
