@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import time
 from dataclasses import asdict
+from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -115,6 +116,24 @@ def servir_robots_txt() -> PlainTextResponse:
         f"Sitemap: {URL_PUBLICA_BASE}/sitemap.xml\n"
     )
     return PlainTextResponse(content=contenido, status_code=200)
+
+
+@app.get("/sitemap.xml")
+def servir_sitemap_xml() -> Response:
+    """Genera un sitemap XML válido con la URL principal para indexación en buscadores."""
+    fecha_hoy = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        "  <url>\n"
+        f"    <loc>{URL_PUBLICA_BASE}/</loc>\n"
+        f"    <lastmod>{fecha_hoy}</lastmod>\n"
+        "    <changefreq>hourly</changefreq>\n"
+        "    <priority>1.0</priority>\n"
+        "  </url>\n"
+        "</urlset>\n"
+    )
+    return Response(content=xml, media_type="application/xml", status_code=200)
 
 
 @app.get("/api/ubigeo")
