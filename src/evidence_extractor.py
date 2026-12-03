@@ -316,3 +316,168 @@ class ExtractorEvidenciaWeb(ExtractorEvidencia):
         ordenadas = [noticia for _, noticia in noticias_con_fecha] + noticias_sin_fecha
         return ordenadas[:limite]
 
+    def _buscar_fotos_eventos_commons(
+        self,
+        consulta_commons: str,
+        limite: int,
+        urls_vistas: set[str],
+    ) -> list[EvidenciaVisual]:
+        """Consulta Wikimedia Commons filtrando estrictamente fotografías JPEG de eventos climáticos."""
+        parametros = urlencode(
+            {
+                "action": "query",
+                "generator": "search",
+                "gsrsearch": consulta_commons,
+                "gsrnamespace": 6,
+                "gsrlimit": 18,
+                "prop": "imageinfo",
+                "iiprop": "url|mime|extmetadata",
+                "iiurlwidth": 900,
+                "format": "json",
+            }
+        )
+        url = f"{self.URL_COMMONS_API}?{parametros}"
+        try:
+            datos: Any = json.loads(self._solicitar_texto(url))
+        except (HTTPError, URLError, TimeoutError, json.JSONDecodeError):
+            return []
+
+        paginas = datos.get("query", {}).get("pages", {}) if isinstance(datos, dict) else {}
+        resultados: list[EvidenciaVisual] = []
+
+        for pagina in paginas.values():
+            if len(resultados) >= limite:
+                break
+            if not isinstance(pagina, dict):
+                continue
+            info_lista = pagina.get("imageinfo")
+            if not isinstance(info_lista, list) or not info_lista:
+                continue
+            info = info_lista[0]
+            if not isinstance(info, dict):
+                continue
+
+            # Solo fotografías JPEG reales (descarta PDFs, SVGs, mapas vectoriales)
+            if str(info.get("mime") or "").lower() != "image/jpeg":
+                continue
+
+            url_img = str(info.get("thumburl") or info.get("url") or "").strip()
+            if not self._es_url_imagen_valida(url_img):
+                continue
+            clave_url = url_img.split("?")[0]
+            if clave_url in urls_vistas:
+                continue
+
+            titulo_archivo = str(pagina.get("title") or "")
+            meta = info.get("extmetadata") if isinstance(info.get("extmetadata"), dict) else {}
+            desc_raw = str((meta.get("ImageDescription") or {}).get("value") or "")
+            desc_limpia = self._limpiar_html(desc_raw)
+            fecha_raw = str((meta.get("DateTimeOriginal") or meta.get("DateTime") or {}).get("value") or "")
+            fecha_corta = self._limpiar_html(fecha_raw)[:10] if fecha_raw else "Archivo documental"
+            autor_raw = str((meta.get("Artist") or {}).get("value") or "")
+            autor_limpio = self._limpiar_html(autor_raw)[:45] or "Wikimedia Commons"
+
+            texto_evaluacion = self._normalizar(f"{titulo_archivo} {desc_limpia}")
+            # Rechazar cualquier imagen turística, mapa o icono
+            if any(p in texto_evaluacion for p in self._PALABRAS_EXCLUIDAS_ARCHIVO):
+                continue
+            # Exigir explícitamente evidencia de evento climático / desastre real
+            if not any(k in texto_evaluacion for k in self._PALABRAS_EVENTO_CLIMATICO):
+                continue
+
+            nombre_limpio = re.sub(r"^(File:|Archivo:)", "", titulo_archivo, flags=re.IGNORECASE)
+            nombre_limpio = re.sub(r"\.(jpg|jpeg)$", "", nombre_limpio, flags=re.IGNORECASE)
+            nombre_limpio = nombre_limpio.replace("_", " ").strip()
+
+            # Evitar múltiples fotos del mismo lote o álbum
+            prefijo_lote = re.sub(r"[\d\W]+", "", self._normalizar(nombre_limpio))[:24]
+            if prefijo_lote and f"lote:{prefijo_lote}" in urls_vistas:
+                continue
+
+            titulo_mostrar = desc_limpia[:115] if 15 <= len(desc_limpia) <= 130 else nombre_limpio
+            etiqueta = self.clasificar_impacto(f"{titulo_archivo} {desc_limpia}")
+            enlace_commons = str(info.get("descriptionurl") or "")
+
+            urls_vistas.add(clave_url)
+            if prefijo_lote:
+                urls_vistas.add(f"lote:{prefijo_lote}")
+            resultados.append(
+                EvidenciaVisual(
+                    url_imagen=url_img,
+                    titulo=titulo_mostrar,
+                    fuente=f"Archivo fotográfico ({autor_limpio})",
+                    fecha=fecha_corta,
+                    etiqueta_impacto=etiqueta,
+                    enlace=enlace_commons,
+                )
+            )
+
+        return resultados
+
+    def obtener_evidencia_visual(
+        self,
+        ciudad: str,
+        departamento: str = "",
+        es_escenario_lluvia: bool = True,
+        noticias: list[NoticiaEvidencia] | None = None,
+        limite: int = 3,
+    ) -> list[EvidenciaVisual]:
+        """Combina imágenes extraídas de noticias climáticas con archivo documental de eventos reales."""
+        evidencias: list[EvidenciaVisual] = []
+        urls_vistas: set[str] = set()
+
+        # 1. Priorizar imágenes extraídas directamente de las noticias RSS recientes
+        for noticia in noticias or []:
+            if len(evidencias) >= limite:
+                break
+            if noticia.url_imagen:
+                clave = noticia.url_imagen.split("?")[0]
+                if clave not in urls_vistas:
+                    urls_vistas.add(clave)
+                    evidencias.append(
+                        EvidenciaVisual(
+                            url_imagen=noticia.url_imagen,
+                            titulo=noticia.titulo,
+                            fuente=noticia.fuente,
+                            fecha=noticia.fecha_publicacion,
+                            etiqueta_impacto=noticia.etiqueta_impacto,
+                            enlace=noticia.enlace,
+                        )
+                    )
+
+        if len(evidencias) >= limite:
+            return evidencias[:limite]
+
+        # 2. Respaldo fotográfico real en Wikimedia Commons (solo eventos climáticos/desastres)
+        terminos_busqueda: list[str] = []
+        dep_limpio = departamento.strip()
+        ciudad_limpia = ciudad.strip()
+
+        if es_escenario_lluvia:
+            if ciudad_limpia:
+                terminos_busqueda.append(f"{ciudad_limpia} inundacion Peru filetype:bitmap")
+                terminos_busqueda.append(f"{ciudad_limpia} flooding Peru filetype:bitmap")
+            if dep_limpio and dep_limpio.lower() != ciudad_limpia.lower():
+                terminos_busqueda.append(f"{dep_limpio} inundacion Peru filetype:bitmap")
+            terminos_busqueda.append("inundacion Peru filetype:bitmap")
+            terminos_busqueda.append("desborde rio Peru filetype:bitmap")
+        else:
+            if ciudad_limpia:
+                terminos_busqueda.append(f"{ciudad_limpia} sequia Peru filetype:bitmap")
+            if dep_limpio and dep_limpio.lower() != ciudad_limpia.lower():
+                terminos_busqueda.append(f"{dep_limpio} sequia Peru filetype:bitmap")
+            terminos_busqueda.append("sequia Peru filetype:bitmap")
+            terminos_busqueda.append("incendio forestal Peru filetype:bitmap")
+
+        for consulta in terminos_busqueda:
+            faltantes = limite - len(evidencias)
+            if faltantes <= 0:
+                break
+            halladas = self._buscar_fotos_eventos_commons(
+                consulta_commons=consulta,
+                limite=faltantes,
+                urls_vistas=urls_vistas,
+            )
+            evidencias.extend(halladas)
+
+        return evidencias[:limite]
