@@ -334,6 +334,86 @@
         </div>
       </section>
 
+      <!-- Serie temporal interactiva (Chart.js) y tabla diaria -->
+      <section class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-4 sm:p-5">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800 mb-4">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900 dark:text-white">
+              Serie temporal hidrometeorológica (10 días observados + 5 días proyectados)
+            </h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Pasa el puntero sobre cualquier jornada para inspeccionar temperatura, anomalía, lluvias e índice UV.
+            </p>
+          </div>
+          <div class="flex items-center gap-4 border-b sm:border-b-0 border-slate-200 dark:border-slate-800">
+            <button id="tab-btn-chart" type="button"
+              class="pb-1.5 text-xs font-semibold border-b-2 border-forest-600 dark:border-forest-400 text-slate-900 dark:text-white">
+              Gráficos interactivos
+            </button>
+            <button id="tab-btn-table" type="button"
+              class="pb-1.5 text-xs font-medium border-b-2 border-transparent text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white">
+              Detalle diario
+            </button>
+          </div>
+        </div>
+
+        <div id="tab-panel-chart" class="space-y-6">
+          <div>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                Temperatura diaria (°C) y promedio del periodo
+              </span>
+              <div class="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                <span class="inline-flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-red-600 inline-block"></i>Roja</span>
+                <span class="inline-flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-orange-500 inline-block"></i>Naranja</span>
+                <span class="inline-flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-amber-500 inline-block"></i>Amarilla</span>
+                <span class="inline-flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-emerald-600 inline-block"></i>Normal</span>
+                <span>* Días proyectados</span>
+              </div>
+            </div>
+            <div class="relative h-64 sm:h-72 w-full">
+              <canvas id="tempChart"></canvas>
+            </div>
+          </div>
+
+          <div class="pt-4 border-t border-slate-200 dark:border-slate-800">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                Precipitación diaria acumulada (mm)
+              </span>
+              <div class="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                <span class="inline-flex items-center gap-1"><i class="w-2 h-2 rounded-sm bg-sky-600 inline-block"></i>Observada</span>
+                <span class="inline-flex items-center gap-1"><i class="w-2 h-2 rounded-sm bg-sky-300 inline-block"></i>Pronóstico</span>
+                <span class="inline-flex items-center gap-1"><i class="w-2 h-2 rounded-sm bg-amber-500 inline-block"></i>Moderada (≥7 mm)</span>
+                <span class="inline-flex items-center gap-1"><i class="w-2 h-2 rounded-sm bg-orange-500 inline-block"></i>Intensa (≥18 mm)</span>
+                <span class="inline-flex items-center gap-1"><i class="w-2 h-2 rounded-sm bg-red-600 inline-block"></i>Extrema (≥35 mm)</span>
+              </div>
+            </div>
+            <div class="relative h-48 sm:h-52 w-full">
+              <canvas id="rainChart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div id="tab-panel-table" class="hidden overflow-x-auto">
+          <table class="min-w-full text-xs text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px]">
+                <th class="py-2 pr-3 font-semibold">Fecha</th>
+                <th class="py-2 px-3 font-semibold">Ventana</th>
+                <th class="py-2 px-3 font-semibold text-right">Máx (°C)</th>
+                <th class="py-2 px-3 font-semibold text-right">Mín (°C)</th>
+                <th class="py-2 px-3 font-semibold text-right">Anomalía</th>
+                <th class="py-2 px-3 font-semibold text-right">Lluvia (mm)</th>
+                <th class="py-2 px-3 font-semibold text-right">UV</th>
+                <th class="py-2 pl-3 font-semibold">Estado</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-serie" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+          </table>
+        </div>
+      </section>
+
           </main>
   </div>
 </body>
