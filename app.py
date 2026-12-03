@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import asdict
 from io import BytesIO
@@ -54,6 +55,9 @@ class CacheMemoriaTTL:
         for k in claves:
             self._almacen.pop(k, None)
 
+
+# Asegurar directorio de persistencia antes de abrir SQLite (entornos como Render)
+os.makedirs(RUTA_DB.parent, exist_ok=True)
 
 # Inyección de dependencias de la capa de dominio e infraestructura (src/)
 estrategia = EstrategiaAlertaClimatica()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
@@ -56,7 +57,7 @@ class RepositorioClimaticoSQLite(RepositorioClimatico):
     @contextmanager
     def _obtener_conexion(self) -> Iterator[sqlite3.Connection]:
         """Gestiona el ciclo transaccional y la activación de claves foráneas."""
-        self._ruta_db.parent.mkdir(parents=True, exist_ok=True)
+        os.makedirs(self._ruta_db.parent, exist_ok=True)
         conexion = sqlite3.connect(self._ruta_db)
         conexion.row_factory = sqlite3.Row
         try:
@@ -72,7 +73,7 @@ class RepositorioClimaticoSQLite(RepositorioClimatico):
 
     def inicializar(self) -> None:
         """Asegura el directorio de datos y crea las tablas relacionales en SQLite."""
-        self._ruta_db.parent.mkdir(parents=True, exist_ok=True)
+        os.makedirs(self._ruta_db.parent, exist_ok=True)
         ddl_consultas = f"""
         CREATE TABLE IF NOT EXISTS {self.TABLA_CONSULTAS} (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
