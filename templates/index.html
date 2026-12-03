@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es" class="h-full overflow-x-hidden">
+<html lang="es" class="h-full">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -414,7 +414,929 @@
         </div>
       </section>
 
-          </main>
+      <!-- Evidencia visual real de consecuencias climáticas + Mapa Leaflet + Noticias -->
+      <section class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-4 sm:p-5 space-y-5">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900 dark:text-white">
+            Evidencia real de consecuencias climáticas y cobertura periodística
+          </h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Fotografías documentales de impactos (inundaciones, desbordes, lluvias intensas o sequías), ubicación exacta y reportes recientes.
+          </p>
+        </div>
+
+        <!-- Galería de fotografías reales de consecuencias -->
+        <div id="evidence-gallery" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+
+        <!-- Mapa Leaflet + Reportes RSS -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2">
+          <div class="lg:col-span-5 flex flex-col">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+              Mapa interactivo del punto monitoreado
+            </h3>
+            <div id="leaflet-map" class="w-full h-[340px] rounded border border-slate-200 dark:border-slate-700 z-10"></div>
+          </div>
+
+          <div class="lg:col-span-7 flex flex-col min-w-0">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+              Reportes periodísticos recientes de la zona
+            </h3>
+            <div id="news-list" class="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Historial de monitoreos + Exportar a Excel -->
+      <section class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-4 sm:p-5">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900 dark:text-white">Historial de monitoreos</h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Registro reciente de ubicaciones evaluadas. Haz clic en cualquier fila para recargar su análisis.
+            </p>
+          </div>
+          <a id="btn-export-excel" href="/api/exportar-excel"
+            class="inline-flex items-center justify-center px-3.5 py-2 text-xs font-semibold rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:border-forest-600 dark:hover:border-forest-400 hover:text-forest-700 dark:hover:text-forest-400 transition-colors self-start sm:self-auto">
+            Exportar a Excel (.xlsx)
+          </a>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="min-w-full text-xs text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px]">
+                <th class="py-2 pr-3 font-semibold">Fecha</th>
+                <th class="py-2 px-3 font-semibold">Ubicación</th>
+                <th class="py-2 px-3 font-semibold">Departamento</th>
+                <th class="py-2 px-3 font-semibold text-right">Máx (°C)</th>
+                <th class="py-2 px-3 font-semibold text-right">Anomalía</th>
+                <th class="py-2 px-3 font-semibold text-right">Lluvia 10d</th>
+                <th class="py-2 pl-3 font-semibold">Estado general</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-historial" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+          </table>
+        </div>
+      </section>
+
+    </main>
   </div>
+
+  <script>
+    const state = {
+      ubigeo: {},
+      zonasCriticas: [],
+      searchResults: [],
+      activeAnalysis: null,
+      tempChart: null,
+      rainChart: null,
+      map: null,
+      marker: null,
+    };
+
+    function escapeHtml(text) {
+      return String(text ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function normalizeText(str) {
+      return String(str ?? "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toLowerCase();
+    }
+
+    function severityInfo(nivel) {
+      const t = String(nivel || "").toUpperCase();
+      if (t.includes("ROJA")) {
+        return {
+          dot: "bg-red-600",
+          badge: "bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border-red-300 dark:border-red-800",
+          color: "#dc2626",
+        };
+      }
+      if (t.includes("NARANJA") || t.includes("ALTA")) {
+        return {
+          dot: "bg-orange-500",
+          badge: "bg-orange-50 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300 border-orange-300 dark:border-orange-800",
+          color: "#ea580c",
+        };
+      }
+      if (t.includes("AMARILLA") || t.includes("MODERADA") || t.includes("CALOR")) {
+        return {
+          dot: "bg-amber-500",
+          badge: "bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800",
+          color: "#d97706",
+        };
+      }
+      return {
+        dot: "bg-emerald-600",
+        badge: "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800",
+        color: "#059669",
+      };
+    }
+
+    function renderBadgeHtml(nivel) {
+      const s = severityInfo(nivel);
+      return `<span class="inline-flex items-center gap-2 px-2.5 py-1 text-xs font-semibold rounded border max-w-full whitespace-normal leading-snug ${s.badge}">
+        <span class="w-2 h-2 rounded-full shrink-0 ${s.dot}"></span><span>${escapeHtml(nivel)}</span>
+      </span>`;
+    }
+
+    function setLoading(isLoading) {
+      document.getElementById("global-loader").classList.toggle("hidden", !isLoading);
+    }
+
+    function showError(msg) {
+      const box = document.getElementById("status-error");
+      if (!msg) {
+        box.classList.add("hidden");
+        box.textContent = "";
+      } else {
+        box.textContent = msg;
+        box.classList.remove("hidden");
+      }
+    }
+
+    // --- Tema Claro / Oscuro persistente ---
+    function isDarkMode() {
+      return document.documentElement.classList.contains("dark");
+    }
+
+    const SUN_ICON_SVG = `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>`;
+    const MOON_ICON_SVG = `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>`;
+
+    function updateThemeLabels() {
+      const dark = isDarkMode();
+      const iconHtml = dark ? SUN_ICON_SVG : MOON_ICON_SVG;
+      document.getElementById("theme-label").textContent = dark ? "Modo claro" : "Modo oscuro";
+      document.getElementById("theme-label-mobile").textContent = dark ? "Claro" : "Oscuro";
+      document.getElementById("theme-icon-desktop").innerHTML = iconHtml;
+      document.getElementById("theme-icon-mobile").innerHTML = iconHtml;
+      document.getElementById("btn-theme-mobile").setAttribute(
+        "aria-label",
+        dark ? "Cambiar a modo claro" : "Cambiar a modo oscuro"
+      );
+    }
+
+    function toggleTheme() {
+      document.documentElement.classList.toggle("dark");
+      localStorage.setItem("ods13_theme", isDarkMode() ? "dark" : "light");
+      updateThemeLabels();
+      if (state.activeAnalysis) {
+        renderCharts(state.activeAnalysis);
+      }
+    }
+
+    // --- Menú lateral móvil ---
+    function openSidebar() {
+      document.getElementById("sidebar").classList.remove("-translate-x-full");
+      document.getElementById("sidebar-backdrop").classList.remove("hidden");
+    }
+    function closeSidebar() {
+      document.getElementById("sidebar").classList.add("-translate-x-full");
+      document.getElementById("sidebar-backdrop").classList.add("hidden");
+    }
+
+    // --- Sincronización territorial (Departamento -> Provincia -> Distrito) ---
+    function findBestMatch(target, options) {
+      const normTarget = normalizeText(target);
+      if (!normTarget) return "";
+      const exact = options.find((o) => normalizeText(o) === normTarget);
+      if (exact) return exact;
+      const partial = options.find((o) => {
+        const no = normalizeText(o);
+        return normTarget.includes(no) || no.includes(normTarget);
+      });
+      return partial || "";
+    }
+
+    function populateDepartments() {
+      const selDep = document.getElementById("sel-dep");
+      const deps = Object.keys(state.ubigeo);
+      selDep.innerHTML = `<option value="">Seleccione un departamento...</option>` +
+        deps.map((d) => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join("");
+    }
+
+    function populateProvinces(dep) {
+      const selProv = document.getElementById("sel-prov");
+      const selDist = document.getElementById("sel-dist");
+      if (!dep || !state.ubigeo[dep]) {
+        selProv.innerHTML = `<option value="">Todo el departamento</option>`;
+        selProv.disabled = true;
+        selDist.innerHTML = `<option value="">Toda la provincia</option>`;
+        selDist.disabled = true;
+        return;
+      }
+      const provs = Object.keys(state.ubigeo[dep]);
+      selProv.innerHTML = `<option value="">Todo el departamento</option>` +
+        provs.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join("");
+      selProv.disabled = false;
+      selDist.innerHTML = `<option value="">Toda la provincia</option>`;
+      selDist.disabled = true;
+    }
+
+    function populateDistricts(dep, prov) {
+      const selDist = document.getElementById("sel-dist");
+      if (!dep || !prov || !state.ubigeo[dep] || !state.ubigeo[dep][prov]) {
+        selDist.innerHTML = `<option value="">Toda la provincia</option>`;
+        selDist.disabled = true;
+        return;
+      }
+      const dists = state.ubigeo[dep][prov];
+      selDist.innerHTML = `<option value="">Toda la provincia</option>` +
+        dists.map((di) => `<option value="${escapeHtml(di)}">${escapeHtml(di)}</option>`).join("");
+      selDist.disabled = false;
+    }
+
+    function syncSelectors(ubicacion) {
+      if (!ubicacion) return;
+      document.getElementById("input-buscar").value = ubicacion.nombre || "";
+
+      const deps = Object.keys(state.ubigeo);
+      if (!deps.length) return;
+
+      const depMatch = findBestMatch(ubicacion.departamento, deps) || findBestMatch(ubicacion.nombre, deps);
+      const selDep = document.getElementById("sel-dep");
+      const selProv = document.getElementById("sel-prov");
+      const selDist = document.getElementById("sel-dist");
+
+      if (!depMatch) {
+        selDep.value = "";
+        populateProvinces("");
+        return;
+      }
+      selDep.value = depMatch;
+      populateProvinces(depMatch);
+
+      const provs = Object.keys(state.ubigeo[depMatch] || {});
+      const provMatch = findBestMatch(ubicacion.provincia, provs) || findBestMatch(ubicacion.nombre, provs);
+      if (!provMatch) {
+        selProv.value = "";
+        populateDistricts(depMatch, "");
+        return;
+      }
+      selProv.value = provMatch;
+      populateDistricts(depMatch, provMatch);
+
+      const dists = state.ubigeo[depMatch][provMatch] || [];
+      const distMatch = findBestMatch(ubicacion.nombre, dists);
+      selDist.value = distMatch || "";
+    }
+
+    // --- Renderizado de Zonas Críticas ---
+    function renderZonasCriticas(activeName = "") {
+      const container = document.getElementById("zonas-list");
+      if (!state.zonasCriticas.length) {
+        container.innerHTML = `<p class="text-xs text-slate-500 dark:text-slate-400">Sin zonas críticas disponibles en este momento.</p>`;
+        return;
+      }
+      const activeNorm = normalizeText(activeName);
+      container.innerHTML = state.zonasCriticas.map((z, idx) => {
+        const s = severityInfo(z.nivel_alerta);
+        const isActive = activeNorm && normalizeText(z.ubicacion.nombre) === activeNorm;
+        const activeClasses = isActive
+          ? "bg-white dark:bg-slate-800 border-l-2 border-l-forest-600 dark:border-l-forest-400 border-y border-r border-slate-200 dark:border-slate-700 font-semibold text-slate-900 dark:text-white"
+          : "border border-transparent text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800/70";
+        return `<button type="button" data-zona-idx="${idx}"
+          class="w-full text-left px-3 py-2 rounded-sm transition-colors ${activeClasses}">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs truncate flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full shrink-0 ${s.dot}"></span>
+              ${escapeHtml(z.ubicacion.nombre)}
+            </span>
+          </div>
+          <div class="text-[11px] text-slate-500 dark:text-slate-400 pl-4 mt-0.5 truncate">
+            ${escapeHtml(z.motivo_riesgo)}
+          </div>
+        </button>`;
+      }).join("");
+
+      container.querySelectorAll("button[data-zona-idx]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const z = state.zonasCriticas[Number(btn.dataset.zonaIdx)];
+          if (z) {
+            closeSidebar();
+            analizarUbicacion({
+              lat: z.ubicacion.latitud,
+              lon: z.ubicacion.longitud,
+              nombre: z.ubicacion.nombre,
+              departamento: z.ubicacion.departamento,
+              provincia: z.ubicacion.provincia,
+              pais: z.ubicacion.pais,
+              codigo_pais: z.ubicacion.codigo_pais,
+              altitud_m: z.ubicacion.altitud_m,
+              poblacion: z.ubicacion.poblacion,
+            });
+          }
+        });
+      });
+    }
+
+    // --- Gráficos Chart.js responsivos con línea divisoria Observado / Pronóstico ---
+    const forecastDividerPlugin = {
+      id: "forecastDivider",
+      afterDraw(chart, args, pluginOptions) {
+        const splitIdx = pluginOptions?.splitIndex;
+        if (splitIdx == null || splitIdx <= 0) return;
+        const { ctx, chartArea, scales } = chart;
+        if (!scales.x || !chartArea) return;
+        const xLeft = scales.x.getPixelForValue(splitIdx - 1);
+        const xRight = scales.x.getPixelForValue(splitIdx);
+        const xPos = (xLeft + xRight) / 2;
+
+        ctx.save();
+        ctx.fillStyle = pluginOptions.shadeColor || "rgba(148,163,184,0.08)";
+        ctx.fillRect(xPos, chartArea.top, chartArea.right - xPos, chartArea.bottom - chartArea.top);
+
+        ctx.beginPath();
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = pluginOptions.lineColor || "#1e3a5f";
+        ctx.lineWidth = 1.2;
+        ctx.moveTo(xPos, chartArea.top);
+        ctx.lineTo(xPos, chartArea.bottom);
+        ctx.stroke();
+
+        ctx.fillStyle = pluginOptions.labelColor || "#64748b";
+        ctx.font = '600 10px "IBM Plex Sans", sans-serif';
+        ctx.textAlign = "left";
+        ctx.fillText("Pronóstico 5d", xPos + 6, chartArea.top + 12);
+        ctx.restore();
+      },
+    };
+
+    function renderCharts(data) {
+      const serie = data.serie_diaria || [];
+      const dark = isDarkMode();
+      const textColor = dark ? "#94a3b8" : "#475569";
+      const gridColor = dark ? "rgba(148,163,184,0.12)" : "#e2e8f0";
+      const lineMax = dark ? "#f8fafc" : "#0f172a";
+      const lineMin = dark ? "#94a3b8" : "#64748b";
+      const pointBorder = dark ? "#0f172a" : "#ffffff";
+
+      const labels = serie.map((d) => (d.es_pronostico ? `${d.fecha.slice(5)}*` : d.fecha.slice(5)));
+      const tempsMax = serie.map((d) => d.temp_max);
+      const tempsMin = serie.map((d) => d.temp_min);
+      const avgLine = serie.map(() => data.resumen.temp_max_promedio_serie);
+      const rains = serie.map((d) => d.precipitacion_mm);
+      const pointColors = serie.map((d) => severityInfo(d.nivel_alerta_termica).color);
+      const rainColors = serie.map((d) => {
+        if (d.precipitacion_mm >= 35) return "#dc2626";
+        if (d.precipitacion_mm >= 18) return "#ea580c";
+        if (d.precipitacion_mm >= 7) return "#d97706";
+        return d.es_pronostico ? "#7dd3fc" : "#0284c7";
+      });
+
+      const splitIndex = serie.findIndex((d) => d.es_pronostico);
+      const dividerOpts = {
+        splitIndex,
+        shadeColor: dark ? "rgba(56, 189, 248, 0.06)" : "rgba(30, 58, 95, 0.04)",
+        lineColor: dark ? "#38bdf8" : "#1e3a5f",
+        labelColor: dark ? "#7dd3fc" : "#1e3a5f",
+      };
+
+      if (state.tempChart) state.tempChart.destroy();
+      if (state.rainChart) state.rainChart.destroy();
+
+      state.tempChart = new Chart(document.getElementById("tempChart"), {
+        type: "line",
+        plugins: [forecastDividerPlugin],
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "Temp. Máxima (°C)",
+              data: tempsMax,
+              borderColor: lineMax,
+              borderWidth: 2.2,
+              tension: 0.28,
+              pointRadius: 5,
+              pointHoverRadius: 7,
+              pointBackgroundColor: pointColors,
+              pointBorderColor: pointBorder,
+              pointBorderWidth: 1.5,
+            },
+            {
+              label: "Temp. Mínima (°C)",
+              data: tempsMin,
+              borderColor: lineMin,
+              borderWidth: 1.4,
+              borderDash: [4, 4],
+              tension: 0.28,
+              pointRadius: 2.5,
+              pointBackgroundColor: lineMin,
+            },
+            {
+              label: `Promedio (${data.resumen.temp_max_promedio_serie.toFixed(1)} °C)`,
+              data: avgLine,
+              borderColor: "#94a3b8",
+              borderWidth: 1.1,
+              borderDash: [2, 4],
+              pointRadius: 0,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          animation: { duration: 750, easing: "easeOutQuart" },
+          plugins: {
+            forecastDivider: dividerOpts,
+            legend: {
+              position: "bottom",
+              labels: { color: textColor, boxWidth: 12, font: { size: 11 } },
+            },
+            tooltip: {
+              backgroundColor: "#0f172a",
+              titleColor: "#f8fafc",
+              bodyColor: "#e2e8f0",
+              padding: 10,
+              callbacks: {
+                afterBody: (items) => {
+                  const d = serie[items[0].dataIndex];
+                  const sign = d.anomalia_termica >= 0 ? "+" : "";
+                  return [
+                    `Anomalía: ${sign}${d.anomalia_termica.toFixed(2)} °C`,
+                    `Índice UV: ${d.uv_max.toFixed(1)}`,
+                    `Estado: ${d.nivel_alerta_termica}`,
+                  ];
+                },
+              },
+            },
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: textColor, font: { size: 11 } } },
+            y: {
+              grid: { color: gridColor },
+              ticks: { color: textColor, font: { size: 11 }, callback: (v) => `${v}°` },
+            },
+          },
+        },
+      });
+
+      state.rainChart = new Chart(document.getElementById("rainChart"), {
+        type: "bar",
+        plugins: [forecastDividerPlugin],
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "Precipitación (mm)",
+              data: rains,
+              backgroundColor: rainColors,
+              borderRadius: 3,
+              maxBarThickness: 32,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 850, easing: "easeOutCubic" },
+          plugins: {
+            forecastDivider: dividerOpts,
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: "#0f172a",
+              titleColor: "#f8fafc",
+              bodyColor: "#e2e8f0",
+              padding: 10,
+              callbacks: {
+                label: (ctx) => `Precipitación: ${Number(ctx.raw).toFixed(1)} mm`,
+              },
+            },
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: textColor, font: { size: 11 } } },
+            y: {
+              beginAtZero: true,
+              grid: { color: gridColor },
+              ticks: { color: textColor, font: { size: 11 }, callback: (v) => `${v} mm` },
+            },
+          },
+        },
+      });
+    }
+
+    // --- Mapa interactivo Leaflet.js ---
+    function renderMap(data) {
+      const u = data.ubicacion;
+      const r = data.resumen;
+
+      if (!state.map) {
+        state.map = L.map("leaflet-map", { scrollWheelZoom: false }).setView([u.latitud, u.longitud], 11);
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 18,
+          attribution: "&copy; OpenStreetMap",
+        }).addTo(state.map);
+      } else {
+        state.map.setView([u.latitud, u.longitud], 11, { animate: true });
+      }
+
+      if (state.marker) {
+        state.map.removeLayer(state.marker);
+      }
+
+      const popupHtml = `<div style="font-family:IBM Plex Sans,sans-serif;font-size:12px;line-height:1.45;">
+        <strong>${escapeHtml(u.etiqueta_completa || u.nombre)}</strong><br/>
+        Lat ${u.latitud.toFixed(4)}, Lon ${u.longitud.toFixed(4)}<br/>
+        Máx: ${r.temp_max_pico.toFixed(1)} °C · Lluvia 10d: ${r.precipitacion_acumulada_10d.toFixed(1)} mm<br/>
+        <span style="font-weight:600;">${escapeHtml(r.nivel_alerta_general)}</span>
+      </div>`;
+
+      state.marker = L.marker([u.latitud, u.longitud]).addTo(state.map).bindPopup(popupHtml).openPopup();
+      setTimeout(() => state.map.invalidateSize(), 120);
+    }
+
+    // --- Renderizado completo de la vista de análisis ---
+    function renderAnalysis(data) {
+      state.activeAnalysis = data;
+      const u = data.ubicacion;
+      const r = data.resumen;
+      const d = data.diagnostico;
+      const p = data.proyeccion_5d;
+
+      // Encabezado y metadatos
+      const parts = [u.nombre];
+      if (u.provincia && normalizeText(u.provincia) !== normalizeText(u.nombre)) parts.push(u.provincia);
+      if (u.departamento && !parts.some((x) => normalizeText(x) === normalizeText(u.departamento))) parts.push(u.departamento);
+      if (u.pais) parts.push(u.pais);
+
+      document.getElementById("zone-title").textContent = parts.join(", ");
+      const meta = [`Lat ${u.latitud.toFixed(4)}, Lon ${u.longitud.toFixed(4)}`];
+      if (u.altitud_m != null) meta.push(`Altitud ${Math.round(u.altitud_m)} m s. n. m.`);
+      if (u.poblacion != null) meta.push(`Población ${Number(u.poblacion).toLocaleString("es-PE")}`);
+      meta.push(`Actualizado ${r.fecha_consulta} (America/Lima)`);
+      document.getElementById("zone-meta").textContent = meta.join(" · ");
+      document.getElementById("zone-badge").innerHTML = renderBadgeHtml(r.nivel_alerta_general);
+
+      // Resumen situacional dinámico
+      document.getElementById("diag-titular").textContent = d.titular_estado;
+      document.getElementById("diag-resumen").textContent = d.resumen_ejecutivo;
+
+      // KPIs
+      document.getElementById("kpi-temp-val").textContent = `${r.temp_max_pico.toFixed(1)} °C`;
+      document.getElementById("kpi-temp-sub").textContent = `Promedio serie: ${r.temp_max_promedio_serie.toFixed(1)} °C · Pico ${r.fecha_pico_termico}`;
+
+      const signAnom = r.anomalia_maxima >= 0 ? "+" : "";
+      const signHoy = r.anomalia_actual >= 0 ? "+" : "";
+      document.getElementById("kpi-anom-val").textContent = `${signAnom}${r.anomalia_maxima.toFixed(2)} °C`;
+      document.getElementById("kpi-anom-sub").textContent = `${r.nivel_alerta_termica} · Hoy ${signHoy}${r.anomalia_actual.toFixed(1)} °C`;
+
+      document.getElementById("kpi-rain-val").textContent = `${r.precipitacion_acumulada_10d.toFixed(1)} mm`;
+      document.getElementById("kpi-rain-sub").textContent = `Máx. 24h: ${r.precipitacion_max_diaria_10d.toFixed(1)} mm (${r.fecha_pico_lluvia}) · ${d.dias_con_lluvia_10d} días`;
+
+      const signTend = d.tendencia_termica_c >= 0 ? "+" : "";
+      document.getElementById("kpi-uv-val").textContent = `${signTend}${d.tendencia_termica_c.toFixed(1)} °C · UV ${r.uv_maximo.toFixed(1)}`;
+      document.getElementById("kpi-uv-sub").textContent = d.etiqueta_tendencia_termica;
+
+      // Proyección explícita 5 días
+      document.getElementById("proj-badge").innerHTML = renderBadgeHtml(p.nivel_alerta_preventiva);
+      document.getElementById("proj-resumen").textContent = p.resumen_proyeccion;
+      document.getElementById("proj-rain-val").textContent = `${p.lluvia_total_5d.toFixed(1)} mm`;
+      document.getElementById("proj-peak-val").textContent = `${p.dia_critico_lluvia_mm.toFixed(1)} mm`;
+      document.getElementById("proj-peak-sub").textContent = `${p.dia_critico_fecha_es} (${p.dia_critico_fecha_iso})`;
+      document.getElementById("proj-temp-val").textContent = `${p.temp_min_proyectada.toFixed(1)} °C – ${p.temp_max_proyectada.toFixed(1)} °C`;
+      document.getElementById("proj-temp-sub").textContent = `Promedio máx.: ${p.temp_max_promedio_5d.toFixed(1)} °C`;
+      document.getElementById("proj-trend-val").textContent = p.tendencia_termica_5d.charAt(0).toUpperCase() + p.tendencia_termica_5d.slice(1);
+
+      // Tabla detalle diario
+      document.getElementById("tbody-serie").innerHTML = (data.serie_diaria || []).map((dia) => {
+        const s = dia.anomalia_termica >= 0 ? "+" : "";
+        return `<tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+          <td class="py-2 pr-3 font-medium whitespace-nowrap">${escapeHtml(dia.fecha)}</td>
+          <td class="py-2 px-3 whitespace-nowrap text-slate-500 dark:text-slate-400">${dia.es_pronostico ? "Pronóstico (5d)" : "Observado (10d)"}</td>
+          <td class="py-2 px-3 text-right font-semibold">${dia.temp_max.toFixed(1)}</td>
+          <td class="py-2 px-3 text-right">${dia.temp_min.toFixed(1)}</td>
+          <td class="py-2 px-3 text-right font-medium">${s}${dia.anomalia_termica.toFixed(2)} °C</td>
+          <td class="py-2 px-3 text-right">${dia.precipitacion_mm.toFixed(1)}</td>
+          <td class="py-2 px-3 text-right">${dia.uv_max.toFixed(1)}</td>
+          <td class="py-2 pl-3 whitespace-nowrap">${escapeHtml(dia.nivel_alerta_general)}</td>
+        </tr>`;
+      }).join("");
+
+      // Evidencia visual real
+      const gallery = document.getElementById("evidence-gallery");
+      const evs = data.evidencia_visual || [];
+      if (evs.length) {
+        gallery.innerHTML = evs.map((ev) => {
+          const titleEl = ev.enlace
+            ? `<a href="${escapeHtml(ev.enlace)}" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-slate-900 dark:text-slate-100 hover:text-noaa-700 dark:hover:text-sky-400 line-clamp-2">${escapeHtml(ev.titulo)}</a>`
+            : `<div class="text-xs font-semibold text-slate-900 dark:text-slate-100 line-clamp-2">${escapeHtml(ev.titulo)}</div>`;
+          return `<article class="border border-slate-200 dark:border-slate-800 rounded overflow-hidden bg-slate-50 dark:bg-slate-950/50 flex flex-col">
+            <img src="${escapeHtml(ev.url_imagen)}" alt="${escapeHtml(ev.titulo)}" loading="lazy"
+              class="w-full h-44 object-cover bg-slate-200 dark:bg-slate-800" />
+            <div class="p-3 flex flex-col gap-1.5 flex-1">
+              <span class="self-start px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300">
+                ${escapeHtml(ev.etiqueta_impacto)}
+              </span>
+              ${titleEl}
+              <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-auto pt-1">
+                ${escapeHtml(ev.fuente)} · ${escapeHtml(ev.fecha)}
+              </div>
+            </div>
+          </article>`;
+        }).join("");
+      } else {
+        gallery.innerHTML = `<div class="md:col-span-3 text-xs text-slate-500 dark:text-slate-400 py-3">No se hallaron fotografías documentales de eventos climáticos para esta zona.</div>`;
+      }
+
+      // Noticias reales RSS
+      const newsEl = document.getElementById("news-list");
+      const noticias = data.noticias || [];
+      if (noticias.length) {
+        newsEl.innerHTML = noticias.map((n) => `
+          <article class="py-3">
+            <div class="flex flex-wrap items-center gap-2 mb-1">
+              <span class="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-sm border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                ${escapeHtml(n.etiqueta_impacto)}
+              </span>
+              <span class="text-[11px] text-slate-500 dark:text-slate-400">
+                ${escapeHtml(n.fuente)} · ${escapeHtml(n.fecha_publicacion)}
+              </span>
+            </div>
+            <a href="${escapeHtml(n.enlace)}" target="_blank" rel="noopener noreferrer"
+              class="text-sm font-semibold text-slate-900 dark:text-slate-100 hover:text-noaa-700 dark:hover:text-sky-400 hover:underline leading-snug block">
+              ${escapeHtml(n.titulo)}
+            </a>
+          </article>
+        `).join("");
+      } else {
+        newsEl.innerHTML = `<p class="py-3 text-xs text-slate-500 dark:text-slate-400">Sin reportes periodísticos recientes para esta localidad.</p>`;
+      }
+
+      // Enlace de exportación Excel vinculado a la consulta actual
+      document.getElementById("btn-export-excel").href = `/api/exportar-excel?consulta_id=${encodeURIComponent(data.consulta_id)}`;
+
+      // Sincronizar barra lateral, selectores, gráficos y mapa
+      syncSelectors(u);
+      renderZonasCriticas(u.nombre);
+      renderCharts(data);
+      renderMap(data);
+    }
+
+    // --- Llamadas fetch() a la API FastAPI ---
+    async function cargarHistorial() {
+      try {
+        const res = await fetch("/api/historial?limite=30");
+        if (!res.ok) return;
+        const json = await res.json();
+        const filas = json.historial || [];
+        document.getElementById("tbody-historial").innerHTML = filas.map((h) => {
+          const s = h.anomalia_maxima >= 0 ? "+" : "";
+          return `<tr class="hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
+            data-lat="${h.latitud}" data-lon="${h.longitud}" data-nombre="${escapeHtml(h.ciudad)}"
+            data-dep="${escapeHtml(h.departamento)}" data-pais="${escapeHtml(h.pais)}">
+            <td class="py-2 pr-3 whitespace-nowrap text-slate-500 dark:text-slate-400">${escapeHtml(h.fecha_consulta)}</td>
+            <td class="py-2 px-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">${escapeHtml(h.ciudad)}</td>
+            <td class="py-2 px-3 whitespace-nowrap">${escapeHtml(h.departamento)}</td>
+            <td class="py-2 px-3 text-right font-medium">${Number(h.temp_max_pico).toFixed(1)}</td>
+            <td class="py-2 px-3 text-right">${s}${Number(h.anomalia_maxima).toFixed(2)} °C</td>
+            <td class="py-2 px-3 text-right">${Number(h.precipitacion_10d).toFixed(1)} mm</td>
+            <td class="py-2 pl-3 whitespace-nowrap">${escapeHtml(h.nivel_alerta_general)}</td>
+          </tr>`;
+        }).join("");
+
+        document.querySelectorAll("#tbody-historial tr[data-lat]").forEach((tr) => {
+          tr.addEventListener("click", () => {
+            analizarUbicacion({
+              lat: Number(tr.dataset.lat),
+              lon: Number(tr.dataset.lon),
+              nombre: tr.dataset.nombre,
+              departamento: tr.dataset.dep,
+              pais: tr.dataset.pais,
+            });
+          });
+        });
+      } catch (err) {
+        console.error("Error cargando historial:", err);
+      }
+    }
+
+    async function analizarUbicacion(params) {
+      setLoading(true);
+      showError("");
+      try {
+        const qs = new URLSearchParams();
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && String(v).trim() !== "") {
+            qs.set(k, String(v));
+          }
+        });
+        const res = await fetch(`/api/analizar?${qs.toString()}`);
+        const json = await res.json();
+        if (!res.ok) {
+          throw new Error(json.detail || "Error al consultar la ubicación.");
+        }
+        renderAnalysis(json);
+        await cargarHistorial();
+      } catch (err) {
+        showError(err.message || "Error inesperado al analizar la ubicación.");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function cargarZonasCriticas(refresh = false) {
+      try {
+        const res = await fetch(`/api/zonas-criticas${refresh ? "?refresh=true" : ""}`);
+        if (!res.ok) return;
+        const json = await res.json();
+        state.zonasCriticas = json.zonas || [];
+        renderZonasCriticas(state.activeAnalysis?.ubicacion?.nombre || "");
+      } catch (err) {
+        console.error("Error cargando zonas críticas:", err);
+      }
+    }
+
+    async function cargarUbigeo() {
+      try {
+        const res = await fetch("/api/ubigeo");
+        if (!res.ok) return;
+        const json = await res.json();
+        state.ubigeo = json.departamentos || {};
+        populateDepartments();
+      } catch (err) {
+        console.error("Error cargando catálogo territorial:", err);
+      }
+    }
+
+    // --- Eventos de interfaz ---
+    document.getElementById("btn-theme-desktop").addEventListener("click", toggleTheme);
+    document.getElementById("btn-theme-mobile").addEventListener("click", toggleTheme);
+    document.getElementById("btn-open-sidebar").addEventListener("click", openSidebar);
+    document.getElementById("btn-close-sidebar").addEventListener("click", closeSidebar);
+    document.getElementById("sidebar-backdrop").addEventListener("click", closeSidebar);
+
+    document.getElementById("btn-refresh-zonas").addEventListener("click", async () => {
+      setLoading(true);
+      await cargarZonasCriticas(true);
+      setLoading(false);
+    });
+
+    // Alternar modo Territorial vs Búsqueda directa
+    const modeBtnGeo = document.getElementById("mode-btn-geo");
+    const modeBtnFree = document.getElementById("mode-btn-free");
+    const formGeo = document.getElementById("form-territorial");
+    const panelFree = document.getElementById("panel-busqueda-libre");
+
+    function setSearchMode(mode) {
+      const isGeo = mode === "geo";
+      formGeo.classList.toggle("hidden", !isGeo);
+      panelFree.classList.toggle("hidden", isGeo);
+      modeBtnGeo.className = isGeo
+        ? "px-3 py-1 text-xs font-semibold rounded-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm"
+        : "px-3 py-1 text-xs font-medium rounded-sm text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white";
+      modeBtnFree.className = !isGeo
+        ? "px-3 py-1 text-xs font-semibold rounded-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm"
+        : "px-3 py-1 text-xs font-medium rounded-sm text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white";
+    }
+    modeBtnGeo.addEventListener("click", () => setSearchMode("geo"));
+    modeBtnFree.addEventListener("click", () => setSearchMode("free"));
+
+    // Cascada Departamento -> Provincia -> Distrito
+    document.getElementById("sel-dep").addEventListener("change", (e) => {
+      populateProvinces(e.target.value);
+    });
+    document.getElementById("sel-prov").addEventListener("change", (e) => {
+      populateDistricts(document.getElementById("sel-dep").value, e.target.value);
+    });
+    formGeo.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const dep = document.getElementById("sel-dep").value;
+      const prov = document.getElementById("sel-prov").value;
+      const dist = document.getElementById("sel-dist").value;
+      if (!dep) {
+        showError("Selecciona al menos un departamento para consultar.");
+        return;
+      }
+      analizarUbicacion({ departamento: dep, provincia: prov, distrito: dist });
+    });
+
+    // Búsqueda libre
+    document.getElementById("form-busqueda-libre").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const q = document.getElementById("input-buscar").value.trim();
+      const soloPeru = document.getElementById("chk-solo-peru").checked;
+      if (q.length < 2) {
+        showError("Ingresa al menos 2 caracteres para buscar.");
+        return;
+      }
+      setLoading(true);
+      showError("");
+      try {
+        const res = await fetch(`/api/buscar?q=${encodeURIComponent(q)}&solo_peru=${soloPeru}`);
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.detail || "No se pudo completar la búsqueda.");
+        const resultados = json.resultados || [];
+        state.searchResults = resultados;
+
+        const wrap = document.getElementById("search-matches-wrap");
+        const sel = document.getElementById("sel-search-matches");
+        if (!resultados.length) {
+          wrap.classList.add("hidden");
+          showError(`No se encontraron coincidencias para "${q}".`);
+          return;
+        }
+        if (resultados.length > 1) {
+          sel.innerHTML = resultados.map((u, idx) =>
+            `<option value="${idx}">${escapeHtml(u.etiqueta_completa || u.nombre)}</option>`
+          ).join("");
+          wrap.classList.remove("hidden");
+        } else {
+          wrap.classList.add("hidden");
+        }
+        const first = resultados[0];
+        await analizarUbicacion({
+          lat: first.latitud,
+          lon: first.longitud,
+          nombre: first.nombre,
+          departamento: first.departamento,
+          provincia: first.provincia,
+          pais: first.pais,
+          codigo_pais: first.codigo_pais,
+          altitud_m: first.altitud_m,
+          poblacion: first.poblacion,
+        });
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        setLoading(false);
+      }
+    });
+
+    document.getElementById("sel-search-matches").addEventListener("change", (e) => {
+      const u = state.searchResults[Number(e.target.value)];
+      if (u) {
+        analizarUbicacion({
+          lat: u.latitud,
+          lon: u.longitud,
+          nombre: u.nombre,
+          departamento: u.departamento,
+          provincia: u.provincia,
+          pais: u.pais,
+          codigo_pais: u.codigo_pais,
+          altitud_m: u.altitud_m,
+          poblacion: u.poblacion,
+        });
+      }
+    });
+
+    // Pestañas Gráfico / Detalle diario
+    const tabBtnChart = document.getElementById("tab-btn-chart");
+    const tabBtnTable = document.getElementById("tab-btn-table");
+    const tabPanelChart = document.getElementById("tab-panel-chart");
+    const tabPanelTable = document.getElementById("tab-panel-table");
+
+    tabBtnChart.addEventListener("click", () => {
+      tabPanelChart.classList.remove("hidden");
+      tabPanelTable.classList.add("hidden");
+      tabBtnChart.className = "pb-1.5 text-xs font-semibold border-b-2 border-forest-600 dark:border-forest-400 text-slate-900 dark:text-white";
+      tabBtnTable.className = "pb-1.5 text-xs font-medium border-b-2 border-transparent text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white";
+    });
+    tabBtnTable.addEventListener("click", () => {
+      tabPanelTable.classList.remove("hidden");
+      tabPanelChart.classList.add("hidden");
+      tabBtnTable.className = "pb-1.5 text-xs font-semibold border-b-2 border-forest-600 dark:border-forest-400 text-slate-900 dark:text-white";
+      tabBtnChart.className = "pb-1.5 text-xs font-medium border-b-2 border-transparent text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white";
+    });
+
+    window.addEventListener("resize", () => {
+      if (state.map) state.map.invalidateSize();
+    });
+
+    // --- Inicialización paralela ---
+    async function init() {
+      updateThemeLabels();
+      setLoading(true);
+      await Promise.all([cargarUbigeo(), cargarZonasCriticas(false), cargarHistorial()]);
+
+      if (state.zonasCriticas.length > 0) {
+        const first = state.zonasCriticas[0].ubicacion;
+        await analizarUbicacion({
+          lat: first.latitud,
+          lon: first.longitud,
+          nombre: first.nombre,
+          departamento: first.departamento,
+          provincia: first.provincia,
+          pais: first.pais,
+          codigo_pais: first.codigo_pais,
+          altitud_m: first.altitud_m,
+          poblacion: first.poblacion,
+        });
+      } else {
+        setLoading(false);
+      }
+    }
+
+    init();
+  </script>
 </body>
 </html>
