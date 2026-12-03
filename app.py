@@ -11,7 +11,7 @@ from typing import Any
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -29,6 +29,7 @@ RUTA_DB = BASE_DIR / "data" / "alerta_climatica.db"
 RUTA_TEMPLATE = BASE_DIR / "templates" / "index.html"
 RUTA_ASSETS = BASE_DIR / "assets"
 RUTA_LOGO_SVG = RUTA_ASSETS / "logo.svg"
+URL_PUBLICA_BASE = "https://observatorio-climatico-ods13.onrender.com"
 
 
 class CacheMemoriaTTL:
@@ -103,6 +104,17 @@ def servir_inicio() -> HTMLResponse:
     html = RUTA_TEMPLATE.read_text(encoding="utf-8")
     html = html.replace("{{LOGO_SVG}}", _leer_logo_svg())
     return HTMLResponse(content=html, status_code=200)
+
+
+@app.get("/robots.txt", response_class=PlainTextResponse)
+def servir_robots_txt() -> PlainTextResponse:
+    """Expone las directivas estándar de rastreo e indexación para buscadores."""
+    contenido = (
+        "User-agent: *\n"
+        "Allow: /\n"
+        f"Sitemap: {URL_PUBLICA_BASE}/sitemap.xml\n"
+    )
+    return PlainTextResponse(content=contenido, status_code=200)
 
 
 @app.get("/api/ubigeo")
