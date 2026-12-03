@@ -62,7 +62,7 @@ class ExtractorClimaOpenMeteo(ExtractorClima):
     URL_BASE_API: str = "https://api.open-meteo.com/v1/forecast"
     ZONA_HORARIA: str = "America/Lima"
     DIAS_PASADOS: int = 10
-    DIAS_PRONOSTICO: int = 3
+    DIAS_PRONOSTICO: int = 5
     USER_AGENT: str = "ObservatorioClimatico-ODS13/4.0 (Python urllib; educacion)"
 
     def __init__(
